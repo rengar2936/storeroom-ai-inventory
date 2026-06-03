@@ -1,0 +1,14 @@
+services:
+  storeroom-api:
+    build: .
+    container_name: storeroom-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${HOST_PORT:-8765}:8765"
+    volumes:
+      - storeroom_data:/data
+
+volumes:
+  storeroom_data:

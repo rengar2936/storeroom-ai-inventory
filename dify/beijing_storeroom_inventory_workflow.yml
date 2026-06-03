@@ -1,0 +1,644 @@
+﻿app:
+  description: 北京库房库存助手。输入自然语言出入库/查询指令，先预览，确认后写入库存数据库。
+  icon: 📦
+  icon_background: '#E0F2FE'
+  mode: workflow
+  name: 北京库房库存助手
+  use_icon_as_answer_icon: false
+dependencies: []
+kind: app
+version: 0.5.0
+workflow:
+  conversation_variables: []
+  environment_variables: []
+  features:
+    file_upload:
+      enabled: false
+    opening_statement: ''
+    retriever_resource:
+      enabled: false
+    sensitive_word_avoidance:
+      enabled: false
+    speech_to_text:
+      enabled: false
+    suggested_questions: []
+    suggested_questions_after_answer:
+      enabled: false
+    text_to_speech:
+      enabled: false
+  graph:
+    edges:
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: start
+        targetType: llm
+      id: start-extract
+      source: start_node
+      sourceHandle: source
+      target: extract_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: llm
+        targetType: code
+      id: extract-normalize
+      source: extract_node
+      sourceHandle: source
+      target: normalize_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: code
+        targetType: if-else
+      id: normalize-route
+      source: normalize_node
+      sourceHandle: source
+      target: route_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: http-request
+      id: route-query
+      source: route_node
+      sourceHandle: query
+      target: query_http_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: http-request
+      id: route-commit
+      source: route_node
+      sourceHandle: commit
+      target: commit_http_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: if-else
+        targetType: http-request
+      id: route-preview
+      source: route_node
+      sourceHandle: 'false'
+      target: preview_http_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: end
+      id: query-end
+      source: query_http_node
+      sourceHandle: source
+      target: query_end_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: end
+      id: preview-end
+      source: preview_http_node
+      sourceHandle: source
+      target: preview_end_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    - data:
+        isInIteration: false
+        isInLoop: false
+        sourceType: http-request
+        targetType: end
+      id: commit-end
+      source: commit_http_node
+      sourceHandle: source
+      target: commit_end_node
+      targetHandle: target
+      type: custom
+      zIndex: 0
+    nodes:
+    - data:
+        desc: 输入库存操作原文。出库/入库/调拨会先查库并输出预览，用户再回复“确认写入”才会写库。
+        selected: false
+        title: Start
+        type: start
+        variables:
+        - label: 操作原文
+          max_length: 33024
+          options: []
+          required: true
+          type: paragraph
+          variable: langbot_user_message_text
+      height: 90
+      id: start_node
+      position:
+        x: 30
+        y: 280
+      positionAbsolute:
+        x: 30
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        context:
+          enabled: false
+          variable_selector: []
+        desc: 将自然语言库存指令抽取为库存 API 可识别的 JSON。
+        memory:
+          enabled: false
+          window:
+            enabled: false
+            size: 50
+        model:
+          completion_params:
+            max_tokens: 2048
+            temperature: 0.1
+          mode: chat
+          name: qwen3.5-flash-2026-02-23
+          provider: langgenius/tongyi/tongyi
+        prompt_template:
+        - role: system
+          text: |
+            你是库房库存指令解析器。必须只输出一个 JSON 对象，不要输出 Markdown，不要解释。
+
+            需要识别的操作类型：
+            - 查询库存：例如“查 T5100 在库数量”“凤凰有哪些东西”“行业部借走了什么”
+            - 查询流水：例如“查 E7GMY41C0000480 的流水”“看一下研祥万兆光板卡的出入库记录”
+            - 导入导出管理：例如“导入库存表”“导出当前Excel表格”“备份恢复”“打开库存管理页面”
+            - 借用出库：例如“出库以下物料，行业部借用”
+            - 已出库/发货：例如“发货给金华”“已发货”
+            - 归还入库：例如“归还以下物料”“入库到库房”
+            - 新增入库：例如“新增入库以下物料到凤凰”“新到一块万兆光板卡，序列号 SNxxx，放库房”
+            - 调拨/盘点修正：例如“把这些位置改为凤凰”
+            - 混合操作：同一条消息里同时包含出库/借用/发货和入库/归还
+            - 确认写入：例如“确认写入”“确认”“提交刚才的变更”
+            - 取消写入：例如“不写入”“取消”“先不改”
+
+            输出 JSON 字段：
+            {
+              "operation": "查询库存|查询流水|导入导出管理|借用出库|出库|归还入库|新增入库|调拨|盘点修正|混合操作|确认写入|取消写入",
+              "department": "借用部门或人员，没有则空字符串",
+              "location": "目标位置或查询位置，没有则空字符串",
+              "status": "查询或目标状态，没有则空字符串",
+              "material_code": "物料编码，没有则空字符串",
+              "supplier": "供应商，没有则空字符串",
+              "model": "完整规格型号，没有则空字符串",
+              "model_keyword": "规格型号关键词，例如万兆、千兆、2口万兆，没有则空字符串",
+              "warehouse_category": "仓位分类，没有则空字符串",
+              "material_name": "查询物料名，没有则空字符串",
+              "serial_numbers": ["查询或操作涉及的序列号"],
+              "items": [
+                {"operation": "出库|归还入库|新增入库|借用出库|调拨", "material_name": "物料名称", "model": "规格型号", "supplier": "供应商", "warehouse_category": "仓位分类", "material_code": "物料编码", "serial_numbers": ["序列号1", "序列号2"]}
+              ],
+              "reason": "原因或备注",
+              "raw_text": "用户原文"
+            }
+
+            如果原文是按“物料名称 + 多个序列号”分组排列，请把序列号归入最近的物料名称。
+            如果原文同时出现“帮我出库 A”和“帮我入库 B”这类混合操作，operation 填“混合操作”，items 中保留每组自己的 operation。
+            序列号常见形态包括 15-2208F-3021、AKK1578446、U7MACB063T9、2000161690630。
+            不要把“行业部”“库房”“凤凰”“万兆光模块”等中文词当作序列号。
+            查询类请求如果没有序列号，应填 material_name/location/status 等查询条件。
+            查询流水、操作记录、出入库记录、历史记录时，operation 填“查询流水”，序列号放入 serial_numbers；如果没有序列号，应尽量填 material_name/model_keyword/supplier。
+            导入、导出、备份、恢复、打开管理页面时，operation 填“导入导出管理”，不要填 serial_numbers 或 items。
+            新增、新到、采购、第一次入库、数据库中可能没有的入库，operation 填“新增入库”；必须尽量抽取 serial_numbers 和 location。没有明确位置时 location 留空，不要猜。
+            新增入库可以没有物料名称、供应商、型号、仓位、物料编码；但如果原文提供了这些信息，应填入对应字段。
+            “还剩多少”“还有多少”“库存多少”表示 status 填“在库”。
+            “万兆光板卡”“万兆板卡”表示 material_name 填“光扩展卡”，model_keyword 填“万兆”。
+            “千兆光板卡”“千兆板卡”表示 material_name 填“光扩展卡”，model_keyword 填“千兆”。
+            “万兆光模块”表示 material_name 填“光模块”，model_keyword 填“万兆”。
+            供应商名称如“研祥”“研华”“东大”等要填入 supplier。
+        - role: user
+          text: |
+            用户原文：
+            {{#start_node.langbot_user_message_text#}}
+        selected: false
+        structured_output:
+          enabled: false
+        title: 解析库存指令
+        type: llm
+        variables:
+        - value_selector:
+          - start_node
+          - langbot_user_message_text
+          variable: langbot_user_message_text
+        vision:
+          enabled: false
+      height: 98
+      id: extract_node
+      position:
+        x: 334
+        y: 280
+      positionAbsolute:
+        x: 334
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        code: |
+          def main(llm_text: str, original_text: str, user_id: str) -> dict:
+              import json
+              import re
+
+              def strip_json(text):
+                  text = (text or "").strip()
+                  text = re.sub(r"^```(?:json)?", "", text, flags=re.I).strip()
+                  text = re.sub(r"```$", "", text).strip()
+                  match = re.search(r"\{.*\}", text, flags=re.S)
+                  return match.group(0) if match else text
+
+              def as_list(value):
+                  if value is None:
+                      return []
+                  if isinstance(value, list):
+                      return [str(v).strip() for v in value if str(v).strip()]
+                  if isinstance(value, str):
+                      return [v.strip() for v in re.split(r"[\s,，;；]+", value) if v.strip()]
+                  return []
+
+              try:
+                  data = json.loads(strip_json(llm_text))
+              except Exception as exc:
+                  data = {
+                      "operation": "解析失败",
+                      "raw_text": original_text,
+                      "reason": "LLM 输出不是合法 JSON: " + str(exc),
+                      "items": [],
+                      "serial_numbers": [],
+                  }
+
+              if not isinstance(data, dict):
+                  data = {"operation": "解析失败", "raw_text": original_text, "items": [], "serial_numbers": []}
+
+              data["raw_text"] = data.get("raw_text") or original_text
+              data["serial_numbers"] = as_list(data.get("serial_numbers"))
+
+              items = data.get("items") or []
+              normalized_items = []
+              if isinstance(items, list):
+                  for item in items:
+                      if not isinstance(item, dict):
+                          continue
+                      serials = as_list(item.get("serial_numbers") or item.get("serials") or item.get("serial_number"))
+                      if serials:
+                          normalized_items.append({
+                              "operation": str(item.get("operation") or item.get("operation_type") or "").strip(),
+                              "material_name": str(item.get("material_name") or item.get("name") or "").strip(),
+                              "model": str(item.get("model") or item.get("model_keyword") or item.get("spec") or "").strip(),
+                              "supplier": str(item.get("supplier") or item.get("vendor") or "").strip(),
+                              "warehouse_category": str(item.get("warehouse_category") or item.get("warehouse") or "").strip(),
+                              "material_code": str(item.get("material_code") or "").strip(),
+                              "serial_numbers": serials,
+                          })
+              data["items"] = normalized_items
+
+              operation = str(data.get("operation") or "").strip()
+              text = original_text or ""
+              compact_text = re.sub(r"\s+", "", text)
+              pending_match = re.search(r"(P[0-9A-Za-z]{10,32})", text)
+              confirm_words = {"确认", "确认写入", "写入", "提交", "执行", "确认入库", "确认出库"}
+              cancel_words = {"取消", "取消写入", "不写", "不写入", "否", "先不改", "先不写", "不用写"}
+              is_confirm_command = compact_text in confirm_words or operation == "确认写入"
+              is_cancel_command = compact_text in cancel_words or operation == "取消写入"
+              data["user_key"] = str(user_id or "").strip() or "default"
+              data["operator"] = data["user_key"]
+              data["pending_id"] = pending_match.group(1).upper() if pending_match else ""
+              data["confirm"] = is_confirm_command
+              data["commit_pending"] = is_confirm_command
+              data["cancel_pending"] = is_cancel_command
+
+              admin_words = ["导入", "导出", "备份", "恢复", "管理页面", "库存管理"]
+              is_admin = any(word in operation or word in text for word in admin_words)
+              is_query = (is_admin or "查" in operation or "查询" in operation or "统计" in operation or
+                          "盘点" == operation or "库存" in operation and not data["serial_numbers"] and not data["items"])
+              has_inventory_items = bool(data["serial_numbers"] or data["items"])
+              has_return_words = any(word in text for word in ["入库", "归还", "退回"])
+              has_outgoing_words = any(word in text for word in ["出库", "借用", "发货"])
+              if has_inventory_items and has_return_words and has_outgoing_words:
+                  data["operation"] = "混合操作"
+                  operation = "混合操作"
+              elif is_admin:
+                  data["operation"] = "导入导出管理"
+                  operation = "导入导出管理"
+
+              if (is_confirm_command or is_cancel_command) and not has_inventory_items:
+                  route = "commit"
+              elif operation == "解析失败":
+                  route = "preview"
+              elif is_query:
+                  route = "query"
+              else:
+                  route = "preview"
+
+              return {
+                  "payload": json.dumps(data, ensure_ascii=False),
+                  "route": route,
+                  "operation": operation or "未识别",
+              }
+        code_language: python3
+        desc: 清洗 LLM 输出，决定调用 query/preview/commit。
+        outputs:
+          operation:
+            children: null
+            type: string
+          payload:
+            children: null
+            type: string
+          route:
+            children: null
+            type: string
+        selected: false
+        title: 规范化 JSON
+        type: code
+        variables:
+        - value_selector:
+          - extract_node
+          - text
+          variable: llm_text
+        - value_selector:
+          - start_node
+          - langbot_user_message_text
+          variable: original_text
+        - value_selector:
+          - sys
+          - user_id
+          variable: user_id
+      height: 98
+      id: normalize_node
+      position:
+        x: 638
+        y: 280
+      positionAbsolute:
+        x: 638
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        cases:
+        - case_id: query
+          conditions:
+          - comparison_operator: is
+            id: query-condition
+            value: query
+            varType: string
+            variable_selector:
+            - normalize_node
+            - route
+          id: query
+          logical_operator: and
+        - case_id: commit
+          conditions:
+          - comparison_operator: is
+            id: commit-condition
+            value: commit
+            varType: string
+            variable_selector:
+            - normalize_node
+            - route
+          id: commit
+          logical_operator: and
+        desc: 查询直接查库；确认/取消走 commit；出库/入库/调拨默认只预览并等待用户确认。
+        selected: false
+        title: 路由
+        type: if-else
+      height: 126
+      id: route_node
+      position:
+        x: 942
+        y: 280
+      positionAbsolute:
+        x: 942
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#normalize_node.payload#}}'
+          type: json
+        desc: 查询库存 API
+        headers: 'Content-Type: application/json'
+        method: POST
+        params: ''
+        retry_config:
+          enabled: false
+          exponential_backoff:
+            enabled: false
+            max_interval: 10000
+            multiplier: 2
+          max_retries: 1
+          retry_interval: 1000
+        timeout:
+          connect: 10
+          read: 30
+          write: 30
+        title: 查询库存
+        type: http-request
+        url: http://storeroom-api:8765/query?format=text
+      height: 98
+      id: query_http_node
+      position:
+        x: 1246
+        y: 80
+      positionAbsolute:
+        x: 1246
+        y: 80
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#normalize_node.payload#}}'
+          type: json
+        desc: 预览库存变更，不写数据库。
+        headers: 'Content-Type: application/json'
+        method: POST
+        params: ''
+        retry_config:
+          enabled: false
+          exponential_backoff:
+            enabled: false
+            max_interval: 10000
+            multiplier: 2
+          max_retries: 1
+          retry_interval: 1000
+        timeout:
+          connect: 10
+          read: 30
+          write: 30
+        title: 预览变更
+        type: http-request
+        url: http://storeroom-api:8765/preview?format=text
+      height: 98
+      id: preview_http_node
+      position:
+        x: 1246
+        y: 280
+      positionAbsolute:
+        x: 1246
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        authorization:
+          type: no-auth
+        body:
+          data:
+          - key: ''
+            type: text
+            value: '{{#normalize_node.payload#}}'
+          type: json
+        desc: 确认后写入库存数据库并追加流水。
+        headers: 'Content-Type: application/json'
+        method: POST
+        params: ''
+        retry_config:
+          enabled: false
+          exponential_backoff:
+            enabled: false
+            max_interval: 10000
+            multiplier: 2
+          max_retries: 1
+          retry_interval: 1000
+        timeout:
+          connect: 10
+          read: 30
+          write: 30
+        title: 确认写入
+        type: http-request
+        url: http://storeroom-api:8765/commit?format=text
+      height: 98
+      id: commit_http_node
+      position:
+        x: 1246
+        y: 480
+      positionAbsolute:
+        x: 1246
+        y: 480
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        desc: ''
+        outputs:
+        - value_selector:
+          - query_http_node
+          - body
+          value_type: string
+          variable: summary
+        selected: false
+        title: 查询结果
+        type: end
+      height: 90
+      id: query_end_node
+      position:
+        x: 1550
+        y: 80
+      positionAbsolute:
+        x: 1550
+        y: 80
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        desc: ''
+        outputs:
+        - value_selector:
+          - preview_http_node
+          - body
+          value_type: string
+          variable: summary
+        selected: false
+        title: 预览结果
+        type: end
+      height: 90
+      id: preview_end_node
+      position:
+        x: 1550
+        y: 280
+      positionAbsolute:
+        x: 1550
+        y: 280
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    - data:
+        desc: ''
+        outputs:
+        - value_selector:
+          - commit_http_node
+          - body
+          value_type: string
+          variable: summary
+        selected: false
+        title: 写入结果
+        type: end
+      height: 90
+      id: commit_end_node
+      position:
+        x: 1550
+        y: 480
+      positionAbsolute:
+        x: 1550
+        y: 480
+      selected: false
+      sourcePosition: right
+      targetPosition: left
+      type: custom
+      width: 244
+    viewport:
+      x: 0
+      y: 0
+      zoom: 0.7
