@@ -1,3 +1,10 @@
+- Chat-based inventory query and stock update workflow
+- Serial-number-first matching for reliable asset lookup
+- Preview-before-commit safety model
+- Excel import/export with backup and restore
+- Optional WeCom notification after confirmed changes
+- One-command Docker deployment
+
 # Storeroom AI Inventory Assistant
 
 一个面向库房库存管理的 AI 助手后端示例，支持自然语言库存查询、出入库预览、确认写入、Excel 导入导出、备份恢复和企业微信变更通知。
